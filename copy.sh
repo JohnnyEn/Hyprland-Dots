@@ -6,7 +6,7 @@
 #
 # Layout (high-level; future modularization targets):
 #   - Constants/colors, helper sourcing (copy_menu.sh, lib_backup.sh, lib_detect.sh, lib_prompts.sh, lib_apps.sh, lib_copy.sh).
-#   - New update helper (lib_update.sh) provides menu-driven repo update: verifies Hyprland-Dots root, stashes changes, git pull, logs, summarizes, waits for keypress.
+#   - lib_update.sh fast-forwards a clean checkout from JohnnyEn main.
 #   - Version helpers and CLI parsing (install/upgrade/express).
 #   - Safety checks (non-root), banners/notices.
 #   - Environment/distro checks and warnings.
@@ -21,7 +21,7 @@
 #       * Part 2: other configs (btop, cava, hypr, etc.) + ghostty/wezterm installs.
 #   - UserConfigs/UserScripts and hypr file restores.
 #   - Wallpaper handling (default + optional 1GB pack).
-#   - Backup cleanup (auto in express).
+#   - Backups are retained for manual recovery.
 #   - Final symlinks (waybar) and wallust init.
 #
 # Next modular steps:
@@ -29,11 +29,10 @@
 #     consolidation or tests.
 #   - Consider modularizing remaining app-specific tweaks/prompts.
 
+set -o pipefail
+
 clear
 wallpaper=$HOME/.config/hypr/wallpaper_effects/.wallpaper_current
-waybar_style="$HOME/.config/waybar/style/[Extra] Neon Circuit.css"
-waybar_config="$HOME/.config/waybar/configs/[TOP] Default"
-waybar_config_laptop="$HOME/.config/waybar/configs/[TOP] Default Laptop"
 
 # Set some colors for output messages
 OK="$(tput setaf 2)[OK]$(tput sgr0)"
@@ -52,6 +51,7 @@ SKY_BLUE="$(tput setaf 6)"
 RESET="$(tput sgr0)"
 MIN_EXPRESS_VERSION="2.3.18"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR" || exit 1
 MENU_HELPER="$SCRIPT_DIR/scripts/copy_menu.sh"
 BACKUP_HELPER="$SCRIPT_DIR/scripts/lib_backup.sh"
 DETECT_HELPER="$SCRIPT_DIR/scripts/lib_detect.sh"
@@ -131,11 +131,12 @@ express_supported() {
 }
 print_usage() {
   cat <<'EOF'
-Usage: copy.sh [--upgrade] [--express-upgrade] [--help]
+Usage: copy.sh [--upgrade] [--express-upgrade] [--no-repo-update] [--help]
 
 Options:
   --upgrade           Run the script in upgrade mode (can still prompt for express).
-  --express-upgrade   Upgrade with express behavior (no restore prompts, trims backups).
+  --express-upgrade   Upgrade without optional restore or wallpaper prompts.
+  --no-repo-update    Hide the repository update option when using a fixed source.
   -h, --help          Show this help message and exit.
 EOF
 }
@@ -143,6 +144,8 @@ EOF
 UPGRADE_MODE=0
 EXPRESS_MODE=0
 RUN_MODE=""
+ALLOW_REPO_UPDATE=1
+original_args=("$@")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -154,6 +157,9 @@ while [[ $# -gt 0 ]]; do
     UPGRADE_MODE=1
     EXPRESS_MODE=1
     RUN_MODE="express"
+    ;;
+  --no-repo-update)
+    ALLOW_REPO_UPDATE=0
     ;;
   -h | --help)
     print_usage
@@ -181,7 +187,7 @@ fi
 if [ -z "$RUN_MODE" ]; then
   if declare -f show_copy_menu >/dev/null 2>&1; then
     while [ -z "$RUN_MODE" ]; do
-      show_copy_menu "$EXPRESS_SUPPORTED"
+      show_copy_menu "$EXPRESS_SUPPORTED" "$ALLOW_REPO_UPDATE"
       choice_lower=$(echo "$COPY_MENU_CHOICE" | tr '[:upper:]' '[:lower:]')
       case "$choice_lower" in
       install)
@@ -204,12 +210,16 @@ if [ -z "$RUN_MODE" ]; then
         EXPRESS_MODE=1
         ;;
       update)
-        run_repo_update "$SCRIPT_DIR"
-        # After update, continue showing the menu without exiting
+        if run_repo_update "$SCRIPT_DIR"; then
+          exec bash "$SCRIPT_DIR/copy.sh" "${original_args[@]}"
+        fi
         continue
         ;;
       quit)
         echo "${NOTE} Exiting per user selection."
+        if [ "$ALLOW_REPO_UPDATE" -eq 0 ]; then
+          exit 1
+        fi
         exit 0
         ;;
       *)
@@ -239,7 +249,7 @@ print_color() {
 # Check /etc/os-release for Ubuntu or Debian and warn about Hyprland version requirement
 if grep -iqE '^(ID_LIKE|ID)=.*(ubuntu|debian)' /etc/os-release >/dev/null 2>&1; then
   printf "\n%.0s" {1..1}
-  print_color $WARNING "\nThese Dotfiles are only supported on Hyprland v0.50 or greater. Do not install on older versions of Hyprland.\n"
+  print_color $WARNING "\nThese dotfiles require a Hyprland build with Lua configuration support.\n"
   while true; do
     echo -n "${CAT} Do you want to continue anyway? (y/N): "
     read _continue
@@ -275,16 +285,61 @@ echo "${WARNING}A T T E N T I O N !${RESET}"
 echo "${MAGENTA}Kindly visit KooL Hyprland Own Wiki for changelogs${RESET}"
 printf "\n%.0s" {1..1}
 
-# Create Directory for Copy Logs
-if [ ! -d Copy-Logs ]; then
-  mkdir Copy-Logs
+# The Arch installer supplies a log outside its temporary source directory.
+LOG="${HYPRLAND_DOTS_LOG:-$SCRIPT_DIR/Copy-Logs/install-$(date +%d-%H%M%S)_dotfiles.log}"
+if ! mkdir -p -- "$(dirname -- "$LOG")" || ! touch -- "$LOG"; then
+  printf '%s Cannot open dotfiles log %s\n' "$ERROR" "$LOG" >&2
+  exit 1
 fi
 
-# Set the name of the log file to include the current date and time
-LOG="Copy-Logs/install-$(date +%d-%H%M%S)_dotfiles.log"
+set -eE
+trap 'status=$?; printf "%s Dotfiles step failed at %s:%s (exit %s). See %s\n" "$ERROR" "${BASH_SOURCE[0]}" "$LINENO" "$status" "$LOG" | tee -a "$LOG" >&2' ERR
+
+LOG=$(realpath -m -- "$LOG")
+
+mkdir -p -- "$HOME/.config"
+exec {copy_lock_fd}>>"$HOME/.config/.hyprland-dots-copy.lock"
+if ! flock -n "$copy_lock_fd"; then
+  printf '%s Another Hyprland configuration operation is in progress.\n' "$ERROR" | tee -a "$LOG" >&2
+  exit 1
+fi
+
+if [[ -n "${HYPRLAND_DOTS_PREVIOUS_REVISION:-}" ]]; then
+  installed_revision=""
+  if [[ -f "$HOME/.config/hypr/.dotfiles-revision" ]]; then
+    read -r installed_revision <"$HOME/.config/hypr/.dotfiles-revision" || true
+  fi
+  if [[ "$installed_revision" != "$HYPRLAND_DOTS_PREVIOUS_REVISION" ]]; then
+    printf '%s The installed revision changed while preparing the update. Check for updates again.\n' "$ERROR" | tee -a "$LOG" >&2
+    exit 1
+  fi
+fi
+
+revision="${HYPRLAND_DOTS_REVISION:-}"
+if [[ -z "$revision" && -e "$SCRIPT_DIR/.git" ]]; then
+  revision=$(git -C "$SCRIPT_DIR" rev-parse --verify HEAD 2>/dev/null) || revision=local
+  changes=$(git -C "$SCRIPT_DIR" status --porcelain)
+  if [[ "$revision" != local && -n "$changes" ]]; then
+    revision="$revision-dirty"
+  fi
+fi
+if [[ ! "$revision" =~ ^[0-9a-f]{40}(-dirty)?$ ]]; then
+  revision=local
+fi
+
+# Machine-specific edits apply to the staged configuration, including when copy.sh runs directly.
+stage_dir=$(mktemp -d)
+trap 'rm -rf -- "$stage_dir"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+COPY_BACKUP_SUFFIX="back-up_$(date +%Y%m%d_%H%M%S)-${stage_dir##*.}"
+cp -a -- "$SCRIPT_DIR/config" "$stage_dir/"
+cd -- "$stage_dir"
 
 # update home directories
-xdg-user-dirs-update 2>&1 | tee -a "$LOG" || true
+if ! xdg-user-dirs-update 2>&1 | tee -a "$LOG"; then
+  echo "${WARN} Could not update XDG user directories." | tee -a "$LOG"
+fi
 echo "${INFO} Selected workflow: ${RUN_MODE}" 2>&1 | tee -a "$LOG"
 if [ "$UPGRADE_MODE" -eq 1 ]; then
   echo "${INFO} Upgrade mode enabled." 2>&1 | tee -a "$LOG"
@@ -293,32 +348,21 @@ if [ "$EXPRESS_MODE" -eq 1 ]; then
   echo "${INFO} Express mode enabled. Optional restore prompts will be skipped." 2>&1 | tee -a "$LOG"
 fi
 
-detect_nvidia_adjust "$LOG"
-detect_vm_adjust "$LOG"
-detect_nixos_adjust "$LOG"
-
-# activating hyprcursor on env by checking if the directory ~/.icons/Bibata-Modern-Ice/hyprcursors exists
-if [ -d "$HOME/.icons/Bibata-Modern-Ice/hyprcursors" ]; then
-  HYPRCURSOR_ENV_FILE="config/hypr/configs/ENVariables.conf"
-  echo "${INFO} Bibata-Hyprcursor directory detected. Activating Hyprcursor...." 2>&1 | tee -a "$LOG" || true
-  sed -i 's/^#env = HYPRCURSOR_THEME,Bibata-Modern-Ice/env = HYPRCURSOR_THEME,Bibata-Modern-Ice/' "$HYPRCURSOR_ENV_FILE"
-  sed -i 's/^#env = HYPRCURSOR_SIZE,24/env = HYPRCURSOR_SIZE,24/' "$HYPRCURSOR_ENV_FILE"
-fi
-
-printf "\n%.0s" {1..1}
-
-layout=$(prompt_detect_layout)
-prompt_keyboard_layout "$layout" "$LOG"
-
-enable_asusctl "$LOG"
-enable_blueman "$LOG"
-enable_ags "$LOG"
-enable_quickshell "$LOG"
-ensure_keybinds_init "$LOG"
-
-printf "\n%.0s" {1..1}
-
+detect_install_hardware "$LOG"
+prompt_keyboard_layout "$(prompt_detect_layout)" "$LOG"
 choose_default_editor "$LOG"
+
+cat >config/hypr/configs/InstallSettings.lua <<EOF
+-- Generated by copy.sh for this machine.
+return {
+    keyboard_layout = "$INSTALL_LAYOUT",
+    editor = "$INSTALL_EDITOR",
+    virtual_machine = $INSTALL_VM,
+    software_cursor = $INSTALL_SOFTWARE_CURSOR,
+    nixos = $INSTALL_NIXOS,
+}
+EOF
+
 resolution=""
 while true; do
   echo "${INFO} Select monitor resolution for scaling:"
@@ -338,11 +382,8 @@ if [ "$resolution" == "< 1440p" ]; then
   sed -i 's/font_size 16.0/font_size 14.0/' config/kitty/kitty.conf
 
   # hyprlock matters
-  if [ -f config/hypr/hyprlock.conf ]; then
-    mv config/hypr/hyprlock.conf config/hypr/hyprlock-2k.conf
-  fi
   if [ -f config/hypr/hyprlock-1080p.conf ]; then
-    mv config/hypr/hyprlock-1080p.conf config/hypr/hyprlock.conf
+    cp -p -- config/hypr/hyprlock-1080p.conf config/hypr/hyprlock.conf
   fi
 
   # rofi fonts reduction
@@ -358,14 +399,6 @@ prompt_clock_12h "$LOG"
 printf "\n%.0s" {1..1}
 printf "\n%.0s" {1..1}
 prompt_express_upgrade "$EXPRESS_SUPPORTED" "$LOG"
-
-set -e
-
-# Check if the ~/.config/ directory exists
-if [ ! -d "$HOME/.config" ]; then
-  echo "${ERROR} - $HOME/.config directory does not exist. Creating it now."
-  mkdir -p "$HOME/.config" && echo "Directory created successfully." || echo "Failed to create directory."
-fi
 
 printf "${INFO} - copying dotfiles ${SKY_BLUE}first${RESET} part\n"
 copy_phase1 "$LOG"
@@ -392,9 +425,7 @@ if command -v ags >/dev/null 2>&1; then
     read -p "${CAT} Do you want to overwrite your existing ${YELLOW}ags${RESET} config? [y/N] " answer_ags
     case "$answer_ags" in
     [Yy]*)
-      BACKUP_DIR=$(get_backup_dirname)
-      mv "$DIRPATH_AGS" "$DIRPATH_AGS-backup-$BACKUP_DIR" 2>&1 | tee -a "$LOG"
-      echo -e "${NOTE} - Backed up ags config to $DIRPATH_AGS-backup-$BACKUP_DIR"
+      backup_dir "$DIRPATH_AGS" "$LOG"
 
       if cp -r "config/ags/" "$DIRPATH_AGS" 2>&1 | tee -a "$LOG"; then
         echo "${OK} - ${YELLOW}ags configs${RESET} overwritten successfully."
@@ -411,11 +442,6 @@ if command -v ags >/dev/null 2>&1; then
 fi
 
 printf "\\n%.0s" {1..1}
-
-# Capture installed dotfiles version at the start of the workflow so we
-# can apply cleanup rules based on the pre-upgrade state, even if a newer
-# version marker is copied in later.
-INSTALLED_VERSION_AT_START="$(get_installed_dotfiles_version || true)"
 
 # quickshell (ags alternative)
 # Check if quickshell is installed
@@ -440,9 +466,7 @@ if command -v qs >/dev/null 2>&1; then
     read -p "${CAT} Do you want to overwrite your existing ${YELLOW}quickshell${RESET} config? [y/N] " answer_qs
     case "$answer_qs" in
     [Yy]*)
-      BACKUP_DIR=$(get_backup_dirname)
-      mv "$DIRPATH_QS" "$DIRPATH_QS-backup-$BACKUP_DIR" 2>&1 | tee -a "$LOG"
-      echo -e "${NOTE} - Backed up quickshell to $DIRPATH_QS-backup-$BACKUP_DIR"
+      backup_dir "$DIRPATH_QS" "$LOG"
 
       cp -r "config/quickshell/" "$DIRPATH_QS" 2>&1 | tee -a "$LOG"
       if [ $? -eq 0 ]; then
@@ -468,24 +492,13 @@ if command -v qs >/dev/null 2>&1; then
     echo "${OK} - Quickshell overview config copied successfully" 2>&1 | tee -a "$LOG"
   fi
   
-  # Check for old quickshell startup commands and update them
-  HYPR_STARTUP="$HOME/.config/hypr/configs/Startup_Apps.conf"
-  if [ -f "$HYPR_STARTUP" ]; then
-    if grep -q '^exec-once = qs\s*$\|^exec-once = qs &' "$HYPR_STARTUP"; then
-      echo "${NOTE} - Found old Quickshell startup command, updating to new overview config..." 2>&1 | tee -a "$LOG"
-      # Replace old 'qs' or 'qs &' with new 'qs -c overview'
-      sed -i 's/^\(\s*\)exec-once = qs\s*$/\1exec-once = qs -c overview  # Quickshell Overview/' "$HYPR_STARTUP" 2>&1 | tee -a "$LOG"
-      sed -i 's/^\(\s*\)exec-once = qs &$/\1exec-once = qs -c overview  # Quickshell Overview/' "$HYPR_STARTUP" 2>&1 | tee -a "$LOG"
-      echo "${OK} - Updated Quickshell startup command to use overview config" 2>&1 | tee -a "$LOG"
-    fi
-  fi
 fi
 printf "\n%.0s" {1..1}
 
 restore_hypr_assets "$LOG" "$EXPRESS_MODE"
 printf "\\n%.0s" {1..1}
 
-restore_user_configs "$LOG" "$EXPRESS_MODE" "$INSTALLED_VERSION_AT_START"
+restore_user_configs "$LOG" "$EXPRESS_MODE"
 printf "\\n%.0s" {1..1}
 
 restore_user_scripts "$LOG" "$EXPRESS_MODE"
@@ -497,12 +510,16 @@ printf "\n%.0s" {1..1}
 
 # Define the target directory for rofi themes
 rofi_DIR="$HOME/.local/share/rofi/themes"
+rofi_wallpaper="$HOME/.config/rofi/.current_wallpaper"
+if [[ -d "$HOME/.config/rofi" && ! -f "$rofi_wallpaper" ]]; then
+  ln -sfnT -- ../hypr/wallpaper_effects/.wallpaper_current "$rofi_wallpaper"
+fi
 
 if [ ! -d "$rofi_DIR" ]; then
   mkdir -p "$rofi_DIR"
 fi
 if [ -d "$HOME/.config/rofi/themes" ]; then
-  if [ -z "$(ls -A $HOME/.config/rofi/themes)" ]; then
+  if [ -z "$(ls -A "$HOME/.config/rofi/themes")" ]; then
     echo '/* Dummy Rofi theme */' >"$HOME/.config/rofi/themes/dummy.rasi"
   fi
   ln -snf "$HOME/.config/rofi/themes/"* "$HOME/.local/share/rofi/themes/"
@@ -517,10 +534,10 @@ printf "\n%.0s" {1..1}
 # wallpaper stuff
 PICTURES_DIR="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")"
 mkdir -p "$PICTURES_DIR/wallpapers"
-if cp -r wallpapers "$PICTURES_DIR/"; then
+if cp -r -- "$SCRIPT_DIR/wallpapers/." "$PICTURES_DIR/wallpapers/"; then
   echo "${OK} Some ${MAGENTA}wallpapers${RESET} copied successfully!" | tee -a "$LOG"
 else
-  echo "${ERROR} Failed to copy some ${YELLOW}wallpapers${RESET}" | tee -a "$LOG"
+  echo "${WARN} Could not copy bundled wallpapers to $PICTURES_DIR/wallpapers." | tee -a "$LOG"
 fi
 
 # Set some files as executable
@@ -528,30 +545,6 @@ chmod +x "$HOME/.config/hypr/scripts/"* 2>&1 | tee -a "$LOG"
 chmod +x "$HOME/.config/hypr/UserScripts/"* 2>&1 | tee -a "$LOG"
 # Set executable for initial-boot.sh
 chmod +x "$HOME/.config/hypr/initial-boot.sh" 2>&1 | tee -a "$LOG"
-
-chassis_type=$(detect_waybar_config)
-if [ "$chassis_type" = "desktop" ]; then
-  config_file="$waybar_config"
-  config_remove=" Laptop"
-else
-  config_file="$waybar_config_laptop"
-  config_remove=""
-fi
-
-# Check if ~/.config/waybar/config does not exist or is a symlink
-if [ ! -e "$HOME/.config/waybar/config" ] || [ -L "$HOME/.config/waybar/config" ]; then
-  ln -sf "$config_file" "$HOME/.config/waybar/config" 2>&1 | tee -a "$LOG"
-fi
-
-# Remove inappropriate waybar configs
-rm -rf "$HOME/.config/waybar/configs/[TOP] Default$config_remove" \
-  "$HOME/.config/waybar/configs/[BOT] Default$config_remove" \
-  "$HOME/.config/waybar/configs/[TOP] Default$config_remove (old v1)" \
-  "$HOME/.config/waybar/configs/[TOP] Default$config_remove (old v2)" \
-  "$HOME/.config/waybar/configs/[TOP] Default$config_remove (old v3)" \
-  "$HOME/.config/waybar/configs/[TOP] Default$config_remove (old v4)" 2>&1 | tee -a "$LOG" || true
-
-printf "\n%.0s" {1..1}
 
 # for SDDM (simple_sddm_2)
 sddm_simple_sddm_2="/usr/share/sddm/themes/simple_sddm_2"
@@ -567,9 +560,11 @@ elif [ -d "$sddm_simple_sddm_2" ]; then
 
     case $SDDM_WALL in
     [Yy])
-      # Copy the wallpaper, ignore errors if the file exists or fails
-      sudo -n cp -r "config/hypr/wallpaper_effects/.wallpaper_current" "/usr/share/sddm/themes/simple_sddm_2/Backgrounds/default" || true
-      echo "${NOTE} Current wallpaper applied as default SDDM background" 2>&1 | tee -a "$LOG"
+      if sudo -n cp -r "config/hypr/wallpaper_effects/.wallpaper_current" "$sddm_simple_sddm_2/Backgrounds/default" 2>&1 | tee -a "$LOG"; then
+        echo "${NOTE} Current wallpaper applied as default SDDM background" | tee -a "$LOG"
+      else
+        echo "${WARN} Could not apply the SDDM background." | tee -a "$LOG"
+      fi
       break
       ;;
     [Nn])
@@ -610,13 +605,13 @@ else
         if cp -R Wallpaper-Bank/wallpapers/* "$PICTURES_DIR/wallpapers/" >>"$LOG" 2>&1; then
           echo "${OK} Wallpapers copied successfully." 2>&1 | tee -a "$LOG"
           rm -rf Wallpaper-Bank 2>&1 # Remove cloned repository after copying wallpapers
-          break
         else
-          echo "${ERROR} Copying wallpapers failed" 2>&1 | tee -a "$LOG"
+          echo "${WARN} Could not copy additional wallpapers to $PICTURES_DIR/wallpapers." | tee -a "$LOG"
         fi
       else
-        echo "${ERROR} Downloading additional wallpapers failed" 2>&1 | tee -a "$LOG"
+        echo "${WARN} Could not download additional wallpapers from Wallpaper-Bank." | tee -a "$LOG"
       fi
+      break
       ;;
     [Nn])
       echo "${NOTE} You chose not to download additional wallpapers." 2>&1 | tee -a "$LOG"
@@ -629,22 +624,15 @@ else
   done
 fi
 
-# Execute the cleanup function
-if [ "$EXPRESS_MODE" -eq 1 ]; then
-  cleanup_backups auto "$LOG"
-else
-  cleanup_backups prompt "$LOG"
-fi
-
-# Check if ~/.config/waybar/style.css does not exist or is a symlink
-if [ ! -e "$HOME/.config/waybar/style.css" ] || [ -L "$HOME/.config/waybar/style.css" ]; then
-  ln -sf "$waybar_style" "$HOME/.config/waybar/style.css" 2>&1 | tee -a "$LOG"
-fi
-
-printf "\n%.0s" {1..1}
-
 # initialize wallust to avoid config error on hyprland
-wallust run -s $wallpaper 2>&1 | tee -a "$LOG"
+wallust run -s "$wallpaper" 2>&1 | tee -a "$LOG" || {
+  status=$?
+  printf '%s Could not initialize wallust (exit %s). See %s\n' "$ERROR" "$status" "$LOG" | tee -a "$LOG" >&2
+  exit "$status"
+}
+
+printf '%s\n' "$revision" >"$HOME/.config/hypr/.dotfiles-revision"
+printf '%s Installed Hyprland-Dots revision %s.\n' "$INFO" "$revision" | tee -a "$LOG"
 
 printf "\n%.0s" {1..2}
 printf "${OK} GREAT! KooL's Hyprland-Dots is now Loaded & Ready !!! "

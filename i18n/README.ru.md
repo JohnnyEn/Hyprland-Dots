@@ -58,7 +58,7 @@ https://github.com/user-attachments/assets/49bc12b2-abaf-45de-a21c-67aacd9bb872
 - ПРИМЕЧАНИЕ: для работы требуется пакет `curl`
 
 ```bash
-sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distro-Hyprland.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/JohnnyEn/Hyprland-Dots/main/Distro-Hyprland.sh)
 ```
 
 - теперь вы можете использовать приведённую выше команду для автоматического клонирования скриптов установки Distro-Hyprland, указанных ниже
@@ -67,7 +67,7 @@ sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distr
 ### 👁️‍🗨️ Мои скрипты установки Hyprland 👁️‍🗨️
 - Автоматические скрипты Hyprland для выбранного дистрибутива, которые загрузят эти dotfiles, если вы выберете установку этих конфигураций
 
-- [Arch-Linux](https://github.com/JaKooLit/Arch-Hyprland)
+- [Arch-Linux](https://github.com/JohnnyEn/Arch-Hyprland)
 - [OpenSUSE(Tumbleweed)](https://github.com/JaKooLit/OpenSuse-Hyprland)
 - [Fedora-Linux](https://github.com/JaKooLit/Fedora-Hyprland)
 - [Debian-Linux (Trixie & SID)](https://github.com/JaKooLit/Debian-Hyprland)
@@ -101,13 +101,13 @@ sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distr
 
 > для загрузки из ветки Master
 ```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git
+git clone --depth=1 https://github.com/JohnnyEn/Hyprland-Dots.git
 cd Hyprland-Dots
 ```
 
 > для загрузки из ветки Development (разработка и тестирование)
 ```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git -b development
+git clone --depth=1 --branch main https://github.com/JohnnyEn/Hyprland-Dots.git
 cd Hyprland-Dots
 ```
 
