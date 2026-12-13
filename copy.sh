@@ -6,7 +6,7 @@
 #
 # Layout (high-level; future modularization targets):
 #   - Constants/colors, helper sourcing (copy_menu.sh, lib_backup.sh, lib_detect.sh, lib_prompts.sh, lib_apps.sh, lib_copy.sh).
-#   - New update helper (lib_update.sh) provides menu-driven repo update: verifies Hyprland-Dots root, stashes changes, git pull, logs, summarizes, waits for keypress.
+#   - lib_update.sh fast-forwards a clean checkout from JohnnyEn main.
 #   - Version helpers and CLI parsing (install/upgrade/express).
 #   - Safety checks (non-root), banners/notices.
 #   - Environment/distro checks and warnings.
@@ -21,7 +21,7 @@
 #       * Part 2: other configs (btop, cava, hypr, etc.) + ghostty/wezterm installs.
 #   - UserConfigs/UserScripts and hypr file restores.
 #   - Wallpaper handling (default + optional 1GB pack).
-#   - Optional backup cleanup.
+#   - Backups are retained for manual recovery.
 #   - Final symlinks (waybar) and wallust init.
 #
 # Next modular steps:
@@ -145,6 +145,7 @@ UPGRADE_MODE=0
 EXPRESS_MODE=0
 RUN_MODE=""
 ALLOW_REPO_UPDATE=1
+original_args=("$@")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -209,8 +210,9 @@ if [ -z "$RUN_MODE" ]; then
         EXPRESS_MODE=1
         ;;
       update)
-        run_repo_update "$SCRIPT_DIR"
-        # After update, continue showing the menu without exiting
+        if run_repo_update "$SCRIPT_DIR"; then
+          exec bash "$SCRIPT_DIR/copy.sh" "${original_args[@]}"
+        fi
         continue
         ;;
       quit)
@@ -295,6 +297,36 @@ trap 'status=$?; printf "%s Dotfiles step failed at %s:%s (exit %s). See %s\n" "
 
 LOG=$(realpath -m -- "$LOG")
 
+mkdir -p -- "$HOME/.config"
+exec {copy_lock_fd}>>"$HOME/.config/.hyprland-dots-copy.lock"
+if ! flock -n "$copy_lock_fd"; then
+  printf '%s Another Hyprland configuration operation is in progress.\n' "$ERROR" | tee -a "$LOG" >&2
+  exit 1
+fi
+
+if [[ -n "${HYPRLAND_DOTS_PREVIOUS_REVISION:-}" ]]; then
+  installed_revision=""
+  if [[ -f "$HOME/.config/hypr/.dotfiles-revision" ]]; then
+    read -r installed_revision <"$HOME/.config/hypr/.dotfiles-revision" || true
+  fi
+  if [[ "$installed_revision" != "$HYPRLAND_DOTS_PREVIOUS_REVISION" ]]; then
+    printf '%s The installed revision changed while preparing the update. Check for updates again.\n' "$ERROR" | tee -a "$LOG" >&2
+    exit 1
+  fi
+fi
+
+revision="${HYPRLAND_DOTS_REVISION:-}"
+if [[ -z "$revision" && -e "$SCRIPT_DIR/.git" ]]; then
+  revision=$(git -C "$SCRIPT_DIR" rev-parse --verify HEAD 2>/dev/null) || revision=local
+  changes=$(git -C "$SCRIPT_DIR" status --porcelain)
+  if [[ "$revision" != local && -n "$changes" ]]; then
+    revision="$revision-dirty"
+  fi
+fi
+if [[ ! "$revision" =~ ^[0-9a-f]{40}(-dirty)?$ ]]; then
+  revision=local
+fi
+
 # Machine-specific edits apply to the staged configuration, including when copy.sh runs directly.
 stage_dir=$(mktemp -d)
 trap 'rm -rf -- "$stage_dir"' EXIT
@@ -368,8 +400,6 @@ printf "\n%.0s" {1..1}
 printf "\n%.0s" {1..1}
 prompt_express_upgrade "$EXPRESS_SUPPORTED" "$LOG"
 
-mkdir -p -- "$HOME/.config" 2>&1 | tee -a "$LOG"
-
 printf "${INFO} - copying dotfiles ${SKY_BLUE}first${RESET} part\n"
 copy_phase1 "$LOG"
 printf "\n%.0s" {1..1}
@@ -395,9 +425,7 @@ if command -v ags >/dev/null 2>&1; then
     read -p "${CAT} Do you want to overwrite your existing ${YELLOW}ags${RESET} config? [y/N] " answer_ags
     case "$answer_ags" in
     [Yy]*)
-      BACKUP_DIR=$(get_backup_dirname)
-      mv "$DIRPATH_AGS" "$DIRPATH_AGS-backup-$BACKUP_DIR" 2>&1 | tee -a "$LOG"
-      echo -e "${NOTE} - Backed up ags config to $DIRPATH_AGS-backup-$BACKUP_DIR"
+      backup_dir "$DIRPATH_AGS" "$LOG"
 
       if cp -r "config/ags/" "$DIRPATH_AGS" 2>&1 | tee -a "$LOG"; then
         echo "${OK} - ${YELLOW}ags configs${RESET} overwritten successfully."
@@ -438,9 +466,7 @@ if command -v qs >/dev/null 2>&1; then
     read -p "${CAT} Do you want to overwrite your existing ${YELLOW}quickshell${RESET} config? [y/N] " answer_qs
     case "$answer_qs" in
     [Yy]*)
-      BACKUP_DIR=$(get_backup_dirname)
-      mv "$DIRPATH_QS" "$DIRPATH_QS-backup-$BACKUP_DIR" 2>&1 | tee -a "$LOG"
-      echo -e "${NOTE} - Backed up quickshell to $DIRPATH_QS-backup-$BACKUP_DIR"
+      backup_dir "$DIRPATH_QS" "$LOG"
 
       cp -r "config/quickshell/" "$DIRPATH_QS" 2>&1 | tee -a "$LOG"
       if [ $? -eq 0 ]; then
@@ -605,10 +631,8 @@ wallust run -s "$wallpaper" 2>&1 | tee -a "$LOG" || {
   exit "$status"
 }
 
-# Execute the cleanup function
-if [ "$EXPRESS_MODE" -eq 0 ]; then
-  cleanup_backups prompt "$LOG"
-fi
+printf '%s\n' "$revision" >"$HOME/.config/hypr/.dotfiles-revision"
+printf '%s Installed Hyprland-Dots revision %s.\n' "$INFO" "$revision" | tee -a "$LOG"
 
 printf "\n%.0s" {1..2}
 printf "${OK} GREAT! KooL's Hyprland-Dots is now Loaded & Ready !!! "

@@ -1,8 +1,8 @@
-[![jp](https://img.shields.io/badge/lang-jp-blue.svg)](https://github.com/JaKooLit/Hyprland-Dots/blob/main/i18n/README.jp.md)
-[![ro](https://img.shields.io/badge/lang-ro-green.svg)](https://github.com/JaKooLit/Hyprland-Dots/blob/main/i18n/README.ro.md)
-[![ru](https://img.shields.io/badge/lang-ru-red.svg)](https://github.com/JaKooLit/Hyprland-Dots/blob/main/i18n/README.ru.md)
-[![ua](https://img.shields.io/badge/lang-ua-white.svg)](https://github.com/JaKooLit/Hyprland-Dots/blob/main/i18n/README.ua.md)
-[![de](https://img.shields.io/badge/lang-de-magenta.svg)](https://github.com/JaKooLit/Hyprland-Dots/blob/main/i18n/README.de.md)
+[![jp](https://img.shields.io/badge/lang-jp-blue.svg)](https://github.com/JohnnyEn/Hyprland-Dots/blob/main/i18n/README.jp.md)
+[![ro](https://img.shields.io/badge/lang-ro-green.svg)](https://github.com/JohnnyEn/Hyprland-Dots/blob/main/i18n/README.ro.md)
+[![ru](https://img.shields.io/badge/lang-ru-red.svg)](https://github.com/JohnnyEn/Hyprland-Dots/blob/main/i18n/README.ru.md)
+[![ua](https://img.shields.io/badge/lang-ua-white.svg)](https://github.com/JohnnyEn/Hyprland-Dots/blob/main/i18n/README.ua.md)
+[![de](https://img.shields.io/badge/lang-de-magenta.svg)](https://github.com/JohnnyEn/Hyprland-Dots/blob/main/i18n/README.de.md)
 
 <h3 align="center">
 <img align="center" width="80%" src=https://github.com/user-attachments/assets/bc18bd4d-944b-4d5f-a119-7578fa38f9b4 />
@@ -51,25 +51,23 @@ https://github.com/user-attachments/assets/49bc12b2-abaf-45de-a21c-67aacd9bb872
 
 [![Typing SVG](https://readme-typing-svg.herokuapp.com?font=Fira+Code&weight=700&size=22&pause=1000&color=F7077E&vCenter=true&width=435&height=30&lines=INSTALLATION)](https://git.io/typing-svg)
 
-### 🚩 🏁 Auto Distro-Hyprland install scripts cloning and starting 🇵🇭
+### Arch Linux and EndeavourOS
 
-> [!CAUTION]
-> If you are using FISH SHELL, DO NOT use this function. Clone the Distro-Hyprland and ran install.sh instead
+Start with the [JohnnyEn Arch-Hyprland installer](https://github.com/JohnnyEn/Arch-Hyprland).
+Select the JohnnyEn Lua profile to install its pinned configuration. The
+`Distro-Hyprland.sh` entry point also launches that installer on Arch-based systems.
 
-- NOTE: you need package `curl` for this to work
-
-```bash
-sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distro-Hyprland.sh)
-```
-
-- You can use the above command to automatically clone the `Distro-Hyprland` install scripts
-- It will clone the install script and start the `install.sh` 😎
+`@bash
+bootstrap=$(mktemp)
+curl -fsSL https://raw.githubusercontent.com/JohnnyEn/Hyprland-Dots/main/Distro-Hyprland.sh -o "$bootstrap" &&
+    bash "$bootstrap"
+`@
 
 ### 👁️‍🗨️ My Hyprland install Scripts 👁️‍🗨️
 
 - Automated Hyprland Scripts for Distro of choice which will pull this dotfiles if opted to install these configurations
 
-- [Arch-Linux](https://github.com/JaKooLit/Arch-Hyprland)
+- [Arch Linux and EndeavourOS](https://github.com/JohnnyEn/Arch-Hyprland)
 
 - [OpenSUSE(Tumbleweed)](https://github.com/JaKooLit/OpenSuse-Hyprland)
 
@@ -103,68 +101,27 @@ sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distr
 > [!NOTE]
 > Kindly note that by default, Kools Dots are adjusted / configured for 2k (1440p) display without scaling.
 
-### 💥 Copying / Installation / Update instructions 💥
+### Copying and updating the JohnnyEn dotfiles
 
-- [`MORE INFO HERE`](https://github.com/JaKooLit/Hyprland-Dots/wiki/Install_&_Update)
-  > [!Note]
-  > The auto copy script `copy.sh` will create backups of intended directories to be copied. 
-  > However, it's still a good idea to manually backup just incase script fails to backup your configuration. 
-  > If you already have a hyprland configuration, uninstall it first, or create a new user, and install it with that user
-  
-- Clone this repo by using `git`. 
-- Change directory, i.e. `cd Arch-Hyprland`  
-- Make `install.sh` executable  `chmod +x ./install.sh` 
-- Run the script `./install.sh` 
+Use your regular user account. To install the configuration separately from the
+system packages, clone the fork and run its copy script.
 
-> To download from Master branch
-> Note: Ubuntu is exception, it has version specific branches
-
-```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git
+`@bash
+git clone --branch main https://github.com/JohnnyEn/Hyprland-Dots.git
 cd Hyprland-Dots
-```
-
-> to download from Development branch (development and testing)
-> Not recommeded for non-testing systems
-
-```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git -b development
-cd Hyprland-Dots
-```
-
-- automatic copy/install of pre-configured dots (recommended for updating)
-
-```bash
-chmod +x copy.sh
 ./copy.sh
-```
+`@
 
-- to copy/install from releases (stable) (note this is 1 version older than in main)
+Run `./update-dots.sh` on a clean `main` checkout and then
+`./copy.sh --upgrade` to apply the updated configuration. The **Update**
+entry in the copy menu fast-forwards the same JohnnyEn branch. Use your
+local Git workflow for feature branches and run `copy.sh` to install those
+changes.
 
-```bash
-chmod +x release.sh
-./release.sh
-```
-
-- UPGRADE.sh function
-  > [!IMPORTANT]
-  > You need rsync for it to work
-  > you should have already up and running KooL's Hyprland before using this function
-
-```bash
-chmod +x upgrade.sh
-./upgrade.sh
-```
-
-## ❗❗❗ DEBIAN AND UBUNTU!
-
-- Debian 13
-  - Now builds Hyprland 0.51.1 from source using the `install.sh` script
-  - So the current version of Hyprland-Dots is compatible only in those cases.
-
-- Ubuntu 24.04/25.10
-  - We are now using a PPA to get more current versions of Hyprland.
-  - So the current version of these Dotfiles are compatible if you updated to the PPA based configuration.
+The desktop updater checks the recorded installed revision against JohnnyEn
+`main`. It only offers an update from that source and checks commit ancestry
+before copying. If a pre-existing installation has no recorded revision,
+run `./copy.sh --upgrade` from a JohnnyEn checkout once to establish it.
 
 #### JohnnyEn Lua profile
 
@@ -198,12 +155,11 @@ The Rofi wallpaper link uses the bundled Hyprland wallpaper. Use the wallpaper s
 to replace it with a personal image. To use the optional Micro Fountain plugin, install
 the plugin locally and link its directory into `~/.config/micro/plug/fountain`.
 
-#### ⚠️⚠️⚠️ ATTENTION - BACKUPS CREATED by SCRIPT
+#### Backups and recovery
 
-> [!CAUTION]
-> `copy.sh`, `release.sh` and even `upgrade.sh` creates a backup!
-> Kindly investigate manually contents on your `$HOME/.config`
-> Delete manually any backups which you dont want.
+Each copy run gives its backups a unique suffix. Express upgrades keep the
+older backups as well. Choose a backup for the application you want to restore
+using the [installation and recovery guide](https://github.com/JohnnyEn/Arch-Hyprland/blob/main/docs/recovery.md).
 
 #### 🛎️ a small note on wallpapers
 
@@ -216,7 +172,7 @@ the plugin locally and link its directory into `~/.config/micro/plug/fountain`.
 
 - Nvidia Owners. Make sure to edit your `~/.config/hypr/UserConfigs/ENVariables.conf` (highly recommended).
 
-* NVIDIA users / owners, after installation, check [`THIS`](https://github.com/JaKooLit/Hyprland-Dots/wiki/Notes_to_remember#--for-nvidia-gpu-users)
+* MX330 owners can use the [580xx driver recovery guide](https://github.com/JohnnyEn/Arch-Hyprland/blob/main/docs/nvidia-mx330.md).
 
 - If you have already set your own keybinds, monitors, etc.... Just copy over from backup created before log-out or reboot. (recommended)
 

@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/49bc12b2-abaf-45de-a21c-67aacd9bb872
 - 重要：これを動作させるには、`curl` パッケージが必要です。
 
 ```bash
-sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distro-Hyprland.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/JohnnyEn/Hyprland-Dots/main/Distro-Hyprland.sh)
 ```
 
 - 上記のコマンドを使用して、Distro-Hyprland のインストールスクリプトを自動的にクローンできます。
@@ -73,7 +73,7 @@ sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distr
 
 - 選択したディストロ向けの自動化された Hyprland スクリプトです。これらの設定をインストールするオプションを選択した場合、対応する dotfiles を取得します。
 
-- [Arch-Linux](https://github.com/JaKooLit/Arch-Hyprland)
+- [Arch-Linux](https://github.com/JohnnyEn/Arch-Hyprland)
 
 - [OpenSUSE(Tumbleweed)](https://github.com/JaKooLit/OpenSuse-Hyprland)
 
@@ -116,14 +116,14 @@ sh <(curl -L https://raw.githubusercontent.com/JaKooLit/Hyprland-Dots/main/Distr
 > Master ブランチからダウンロードする場合
 
 ```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git
+git clone --depth=1 https://github.com/JohnnyEn/Hyprland-Dots.git
 cd Hyprland-Dots
 ```
 
 > 開発ブランチ（Development）からダウンロードする場合（開発およびテスト用）
 
 ```bash
-git clone --depth=1 https://github.com/JaKooLit/Hyprland-Dots.git -b development
+git clone --depth=1 --branch main https://github.com/JohnnyEn/Hyprland-Dots.git
 cd Hyprland-Dots
 ```
 

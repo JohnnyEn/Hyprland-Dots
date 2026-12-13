@@ -14,8 +14,7 @@ copy_phase1() {
         case "$DIR1_CHOICE" in
         [Yy]*)
           BACKUP_DIR=$(get_backup_dirname)
-          mv "$DIRPATH" "$DIRPATH-backup-$BACKUP_DIR" 2>&1 | tee -a "$log"
-          echo -e "${NOTE:-[NOTE]} - Backed up $DIR2 to $DIRPATH-backup-$BACKUP_DIR." 2>&1 | tee -a "$log"
+          backup_dir "$DIRPATH" "$log"
           cp -r "config/$DIR2" "$HOME/.config/$DIR2" 2>&1 | tee -a "$log"
           echo -e "${OK:-[OK]} - Replaced $DIR2 with new configuration." 2>&1 | tee -a "$log"
           if [ "$DIR2" = "rofi" ]; then
@@ -49,7 +48,7 @@ copy_waybar() {
   local log="$1"
   local source="config/waybar"
   local destination="$HOME/.config/waybar"
-  local entry link answer directory path name old_root target relative backup previous_entry
+  local entry link answer directory path name old_root target relative previous_entry
 
   for entry in config style.css; do
     if [[ ! -L "$source/$entry" || ! -f "$source/$entry" ]]; then
@@ -129,9 +128,7 @@ copy_waybar() {
       fi
     done
 
-    backup="$destination-backup-$(get_backup_dirname)"
-    mv -T -- "$destination" "$backup" 2>&1 | tee -a "$log"
-    printf '%s Backed up Waybar to %s.\n' "$NOTE" "$backup" | tee -a "$log"
+    backup_dir "$destination" "$log"
   fi
 
   cp -a -- "$source" "$destination" 2>&1 | tee -a "$log"
@@ -152,8 +149,7 @@ copy_phase2() {
     fi
     if [ -d "$DIRPATH" ]; then
       echo -e "\n${NOTE:-[NOTE]} - Config for ${YELLOW:-}$DIR_NAME${RESET:-} found, attempting to back up."
-      BACKUP_DIR=$(get_backup_dirname)
-      mv "$DIRPATH" "$DIRPATH-backup-$BACKUP_DIR" 2>&1 | tee -a "$log"
+      backup_dir "$DIRPATH" "$log"
     fi
     cp -r "config/$DIR_NAME/" "$HOME/.config/$DIR_NAME" 2>&1 | tee -a "$log"
     echo "${OK:-[OK]} - Copy of config for ${YELLOW:-}$DIR_NAME${RESET:-} completed!" 2>&1 | tee -a "$log"
@@ -182,136 +178,6 @@ restore_hypr_assets() {
   done
 }
 
-cleanup_duplicate_userconfigs() {
-  local current_version="$1"
-  local log="$2"
-
-  if [ -z "$current_version" ]; then
-    return
-  fi
-
-  # Run de-dupe only for existing installs up to and including v2.3.19.
-  # For v2.3.20 and newer, the underlying duplication bug is fixed and
-  # this cleanup is no longer needed (and might mask future issues).
-  if version_gte "$current_version" "2.3.20"; then
-    echo "${INFO:-[INFO]} Skipping UserConfigs duplicate cleanup for detected version v$current_version (>= 2.3.20)." 2>&1 | tee -a "$log"
-    return
-  fi
-
-  echo "${INFO:-[INFO]} Running UserConfigs duplicate cleanup for detected version v$current_version (<= 2.3.19)." 2>&1 | tee -a "$log"
-
-  local HYPR_DIR="$HOME/.config/hypr"
-  local BASE_DIR="$HYPR_DIR/configs"
-  local USER_DIR="$HYPR_DIR/UserConfigs"
-
-  local STARTUP_BASE="$BASE_DIR/Startup_Apps.conf"
-  local STARTUP_USER="$USER_DIR/Startup_Apps.conf"
-  local WINDOW_BASE="$BASE_DIR/WindowRules.conf"
-  local WINDOW_USER="$USER_DIR/WindowRules.conf"
-  local KEYBINDS_BASE="$BASE_DIR/Keybinds.conf"
-  local KEYBINDS_USER="$USER_DIR/UserKeybinds.conf"
-
-  # Startup_Apps: strip exec-once lines from UserConfigs that are exact
-  # duplicates of the base Startup_Apps.conf.
-  if [ -f "$STARTUP_BASE" ] && [ -f "$STARTUP_USER" ]; then
-    local tmp_startup
-    local backup_startup
-    backup_startup="$STARTUP_USER.backup-dupfix-$(date +%Y%m%d-%H%M%S)"
-    tmp_startup=$(mktemp)
-    awk '
-      function trim(s){ gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-      FNR==NR {
-        if ($0 ~ /^[ \t]*exec-once[ \t]*=/) {
-          line=trim($0)
-          base[line]=1
-        }
-        next
-      }
-      {
-        if ($0 ~ /^[ \t]*exec-once[ \t]*=/) {
-          line=trim($0)
-          if (line in base) next
-        }
-        print
-      }
-    ' "$STARTUP_BASE" "$STARTUP_USER" >"$tmp_startup"
-    if ! cmp -s "$STARTUP_USER" "$tmp_startup"; then
-      cp "$STARTUP_USER" "$backup_startup"
-      mv "$tmp_startup" "$STARTUP_USER"
-      echo "${NOTE:-[NOTE]} - Removed duplicate Startup_Apps entries matching base config." 2>&1 | tee -a "$log"
-    else
-      rm -f "$tmp_startup"
-    fi
-  fi
-
-  # WindowRules: strip windowrule/layerrule lines from UserConfigs that
-  # are exact duplicates of the base WindowRules.conf.
-  if [ -f "$WINDOW_BASE" ] && [ -f "$WINDOW_USER" ]; then
-    local tmp_window
-    local backup_window
-    backup_window="$WINDOW_USER.backup-dupfix-$(date +%Y%m%d-%H%M%S)"
-    tmp_window=$(mktemp)
-    awk '
-      function trim(s){ gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-      FNR==NR {
-        if ($0 ~ /^[ \t]*(windowrule|layerrule)[ \t]*=/) {
-          line=trim($0)
-          base[line]=1
-        }
-        next
-      }
-      {
-        if ($0 ~ /^[ \t]*(windowrule|layerrule)[ \t]*=/) {
-          line=trim($0)
-          if (line in base) next
-        }
-        print
-      }
-    ' "$WINDOW_BASE" "$WINDOW_USER" >"$tmp_window"
-    if ! cmp -s "$WINDOW_USER" "$tmp_window"; then
-      cp "$WINDOW_USER" "$backup_window"
-      mv "$tmp_window" "$WINDOW_USER"
-      echo "${NOTE:-[NOTE]} - Removed duplicate WindowRules entries matching base config." 2>&1 | tee -a "$log"
-    else
-      rm -f "$tmp_window"
-    fi
-  fi
-
-  # Keybinds: strip bind* lines from UserKeybinds.conf that are exact
-  # duplicates of the base Keybinds.conf. Comments and unbinds are kept.
-  if [ -f "$KEYBINDS_BASE" ] && [ -f "$KEYBINDS_USER" ]; then
-    local tmp_keybinds
-    local backup_keybinds
-    backup_keybinds="$KEYBINDS_USER.backup-dupfix-$(date +%Y%m%d-%H%M%S)"
-    tmp_keybinds=$(mktemp)
-    awk '
-      function trim(s){ gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-      FNR==NR {
-        # Match any Hyprland bind variant: bindd, bindmd, bindld, binded,
-        # bindlnd, bindeld, etc.
-        if ($0 ~ /^[ \t]*bind[a-z]*[ \t]*=/) {
-          line=trim($0)
-          base[line]=1
-        }
-        next
-      }
-      {
-        if ($0 ~ /^[ \t]*bind[a-z]*[ \t]*=/) {
-          line=trim($0)
-          if (line in base) next
-        }
-        print
-      }
-    ' "$KEYBINDS_BASE" "$KEYBINDS_USER" >"$tmp_keybinds"
-    if ! cmp -s "$KEYBINDS_USER" "$tmp_keybinds"; then
-      cp "$KEYBINDS_USER" "$backup_keybinds"
-      mv "$tmp_keybinds" "$KEYBINDS_USER"
-      echo "${NOTE:-[NOTE]} - Removed duplicate UserKeybinds entries matching base Keybinds.conf." 2>&1 | tee -a "$log"
-    else
-      rm -f "$tmp_keybinds"
-    fi
-  fi
-}
 restore_user_configs() {
   local log="$1"
   local express_mode="$2"

@@ -20,7 +20,7 @@ show_copy_menu() {
   local install_desc="Fresh copy"
   local upgrade_desc="Backups + prompts"
   local express_desc="Skips restores & wallpapers"
-  local update_desc="Stash + git pull"
+  local update_desc="Fast-forward JohnnyEn main"
   local quit_desc="Exit without changes"
 
   local choice=""
